@@ -726,6 +726,7 @@ function circleInitialNames(index){
  const cfg=fifthSpellingConfig(),O=cfg.n,cycle=cfg.cycle;
  if(cfg.mixed)return mixed31Window(cfg.tour,0);
  if(cfg.fractional)return Array.from({length:O+1},(_,i)=>fractionalAt(index+6+i));
+ if(virtualSplitEnabled()&&O===12){const names=[circle12Name(cycle[index])];while(names.length<=O)names.push(circleNextSpelling(names[names.length-1]));return names;}
  // A sharpward window deliberately continues in sharp spellings until the
  // bridge actually sounds. It must not pre-emptively switch to flats.
  if(index<=cfg.bridge){
@@ -849,6 +850,7 @@ function circle12WindowAt(index){return circleInitialNames(index)}
 function circle12Window(){return circleVisibleNames()}
 function circleGeometryWindow(){
  const names=circleVisibleNames(),st=circleTraversal;
+ if(virtualSplitEnabled()&&division()===12){const first=scalePlaying&&st?.pair?st.pair[0]:names[0];if(first){const chain=[first];while(chain.length<13)chain.push(circleNextSpelling(chain[chain.length-1]));return chain;}}
  if(!scalePlaying||!st||st.highlightSlot===undefined)return names;
  const j=st.highlightSlot;
  return [...names.slice(j,12),...names.slice(0,j),st.future];
@@ -1421,13 +1423,13 @@ function renderRootChoices(){
   const holder=document.getElementById('enharmonicChoices'),options=rootOptions17(root),signature=temperament+':'+root+':'+chosenRootName();
   if(signature===rootChoiceSignature)return;
   rootChoiceSignature=signature;holder.replaceChildren();
-  if(options.length>1)for(const name of displayedRootOptions(options)){const b=document.createElement('button');b.type='button';b.innerHTML=semiHTML(name);b.setAttribute('aria-pressed',String(name===chosenRootName()));b.addEventListener('click',()=>{if(chosenRootName()===name)return;const resume=sequentialPlayback()&&prepareScaleChange();rootSpellingOverride=name;rootChoiceSignature='';render();if(resume)scheduleScaleRestart()});holder.append(b)}
+  if(options.length>1)for(const name of displayedRootOptions(options)){const b=document.createElement('button');b.type='button';b.innerHTML=semiHTML(name);b.setAttribute('aria-pressed',String(name===chosenRootName()));b.addEventListener('click',()=>{if(chosenRootName()===name)return;if(scalePlaying&&etudeOrigin){rootSpellingOverride=name;rootChoiceSignature='';render();return;}const resume=sequentialPlayback()&&prepareScaleChange();rootSpellingOverride=name;rootChoiceSignature='';render();if(resume)scheduleScaleRestart()});holder.append(b)}
   return;
  }
  const checkbox=document.getElementById('enharmonicOption');checkbox.hidden=temperament!=='well';
  const holder=document.getElementById('enharmonicChoices');
  if(nonEnharmonicEnabled()){holder.replaceChildren();rootChoiceSignature='';return}
- const options=rootAlternatives[root];const signature=temperament+':'+wellPreset+':'+root+':'+chosenRootName();if(signature===rootChoiceSignature)return;rootChoiceSignature=signature;holder.replaceChildren();if(options.length<2)return;for(const name of displayedRootOptions(options)){const b=document.createElement('button');b.type='button';b.innerHTML=semiHTML(name);b.setAttribute('aria-pressed',String(name===chosenRootName()));b.addEventListener('click',()=>{if(chosenRootName()===name)return;const resume=sequentialPlayback()&&prepareScaleChange();rootSpellingOverride=name;rootChoiceSignature='';render();if(resume)scheduleScaleRestart()});holder.append(b)}}
+ const options=rootAlternatives[root];const signature=temperament+':'+wellPreset+':'+root+':'+chosenRootName();if(signature===rootChoiceSignature)return;rootChoiceSignature=signature;holder.replaceChildren();if(options.length<2)return;for(const name of displayedRootOptions(options)){const b=document.createElement('button');b.type='button';b.innerHTML=semiHTML(name);b.setAttribute('aria-pressed',String(name===chosenRootName()));b.addEventListener('click',()=>{if(chosenRootName()===name)return;if(scalePlaying&&etudeOrigin){rootSpellingOverride=name;rootChoiceSignature='';render();return;}const resume=sequentialPlayback()&&prepareScaleChange();rootSpellingOverride=name;rootChoiceSignature='';render();if(resume)scheduleScaleRestart()});holder.append(b)}}
 // Reuse the same per-pitch spelling for the dial and the keyboard.
 // Only notes belonging to the current chord or scale replace canonical labels.
 function activeSpellings17(){
@@ -1449,7 +1451,7 @@ function activeSpellings17(){
 function dialSpellings(){
  if(circleMode()&&division()===12){
   const labels=nonEnharmonicEnabled()?fixedKeyboardSpellings.slice():notes.slice(),seen=new Set();
-  for(const name of circle12Window()){const pc=notePitchClass(name);if(!seen.has(pc)){labels[pc]=name;seen.add(pc)}}
+  for(const name of (virtualSplitEnabled()?circleGeometryWindow():circle12Window())){const pc=notePitchClass(name);if(!seen.has(pc)){labels[pc]=name;seen.add(pc)}}
   return labels;
  }
  if(extendedEDO())return edoNames().slice();
@@ -1624,7 +1626,7 @@ function setCircleShape(pts){const on=circleMode();circleFill.style.display='non
   circleFill.style.display='';circleFill.setAttribute('d',circlePolygon(vertices));circleFill.setAttribute('fill',currentType().color);circleFill.setAttribute('fill-opacity','.48');
   poly.setAttribute('d','M '+vertices.map(p=>p.join(' ')).join(' L '));poly.setAttribute('fill','none');poly.setAttribute('stroke','#1c2933');poly.setAttribute('pointer-events','visibleStroke');return;
  }poly.setAttribute('d',circlePolygon(pts));poly.setAttribute('fill',currentType().color);poly.setAttribute('fill-opacity','.48');poly.setAttribute('fill-rule','nonzero');poly.setAttribute('pointer-events','visiblePainted');poly.setAttribute('stroke','#1c2933')}else{poly.removeAttribute('fill-rule');poly.removeAttribute('pointer-events')}}
-function drawRotationIcons(){const steps=activeSteps().slice(0,mode==='scale'?-1:undefined),pos=positions(),color=currentType().color;for(const kind of [rotationMode]){const icon=document.querySelector('#rotationToggle svg');icon.replaceChildren();for(const r of [48,34])node('circle',{cx:50,cy:50,r,fill:'none',stroke:'#555','stroke-width':1.6},icon);const pts=steps.map(s=>{const angleStep=chordVertexStep(s)+dialOffset();const a=2*Math.PI*angleStep/144-Math.PI/2;return [50+34*Math.cos(a),50+34*Math.sin(a)]});const shape=circleMode()?{d:circlePolygon(pts),monad:false}:chordShape(pts,50,50,34);node('path',{d:shape.d,fill:shape.monad?(quality==='single'?'#1767cc':darkChordColor(currentType().color)):color,'fill-opacity':shape.monad?1:.68,stroke:shape.monad?(quality==='single'?'#1767cc':darkChordColor(currentType().color)):'#333','stroke-width':1.5,'stroke-linejoin':'round'},icon);const markings=node('g',{transform:`rotate(${kind==='dial'?dialOffset()*360/144:0} 50 50)`},icon);node('line',{x1:50,y1:2,x2:50,y2:16,stroke:'#555','stroke-width':1.6},markings);const arrowMarkings=kind==='chord'?node('g',{transform:`rotate(${chordVertexStep(steps[0]??0)*360/144} 50 50)`},icon):markings;const r=kind==='chord'?17:41;for(let i=0;i<3;i++){const a=-Math.PI/2+i*2*Math.PI/3+(kind==='dial'?Math.PI:0);const sign=kind==='chord'?shapeRotationDirection:-shapeRotationDirection;const x=50+r*Math.cos(a),y=50+r*Math.sin(a),tx=-Math.sin(a)*sign,ty=Math.cos(a)*sign;node('path',{d:`M ${x-tx*7} ${y-ty*7} L ${x+tx*6} ${y+ty*6} M ${x+tx*6} ${y+ty*6} l ${-tx*3-ty*3} ${-ty*3+tx*3} M ${x+tx*6} ${y+ty*6} l ${-tx*3+ty*3} ${-ty*3-tx*3}`,fill:'none',stroke:'#1e5a9d','stroke-width':3.2,'stroke-linecap':'round','stroke-linejoin':'round'},arrowMarkings)}}}
+function drawRotationIcons(){const steps=activeSteps().slice(0,mode==='scale'?-1:undefined),pos=positions(),color=currentType().color;for(const kind of [rotationMode]){const icon=document.querySelector('#rotationToggle svg');icon.replaceChildren();for(const r of [48,34])node('circle',{cx:50,cy:50,r,fill:'none',stroke:'#555','stroke-width':1.6},icon);const pts=steps.map(s=>{const angleStep=chordVertexStep(s)+dialOffset();const a=2*Math.PI*angleStep/144-Math.PI/2;return [50+34*Math.cos(a),50+34*Math.sin(a)]});const splitCircle=circleMode()&&virtualSplitEnabled()&&division()===12;const splitPts=splitCircle?circleGeometryWindow().map(name=>{const a=2*Math.PI*(mod(spelledPitchCents(name),1200)/1200+dialOffset()/144)-Math.PI/2;return [50+34*Math.cos(a),50+34*Math.sin(a)]}):null;const shape=splitCircle?{d:'M '+splitPts.map(p=>p.join(' ')).join(' L '),monad:false}:circleMode()?{d:circlePolygon(pts),monad:false}:chordShape(pts,50,50,34);node('path',{d:shape.d,fill:shape.monad?(quality==='single'?'#1767cc':darkChordColor(currentType().color)):color,'fill-opacity':shape.monad?1:.68,stroke:shape.monad?(quality==='single'?'#1767cc':darkChordColor(currentType().color)):'#333','stroke-width':1.5,'stroke-linejoin':'round'},icon);const markings=node('g',{transform:`rotate(${kind==='dial'?dialOffset()*360/144:0} 50 50)`},icon);node('line',{x1:50,y1:2,x2:50,y2:16,stroke:'#555','stroke-width':1.6},markings);const arrowMarkings=kind==='chord'?node('g',{transform:`rotate(${chordVertexStep(steps[0]??0)*360/144} 50 50)`},icon):markings;const r=kind==='chord'?17:41;for(let i=0;i<3;i++){const a=-Math.PI/2+i*2*Math.PI/3+(kind==='dial'?Math.PI:0);const sign=kind==='chord'?shapeRotationDirection:-shapeRotationDirection;const x=50+r*Math.cos(a),y=50+r*Math.sin(a),tx=-Math.sin(a)*sign,ty=Math.cos(a)*sign;node('path',{d:`M ${x-tx*7} ${y-ty*7} L ${x+tx*6} ${y+ty*6} M ${x+tx*6} ${y+ty*6} l ${-tx*3-ty*3} ${-ty*3+tx*3} M ${x+tx*6} ${y+ty*6} l ${-tx*3+ty*3} ${-ty*3-tx*3}`,fill:'none',stroke:'#1e5a9d','stroke-width':3.2,'stroke-linecap':'round','stroke-linejoin':'round'},arrowMarkings)}}}
 function setRotationMode(next){if(rotationMode===next)return;rotationMode=next;syncRotationToggle();svg.classList.toggle('rotate-dial',next==='dial');svg.classList.toggle('rotate-chord',next==='chord');render()}
 function syncRotationToggle(){
  const b=document.getElementById('rotationToggle'),dial=rotationMode==='dial';
@@ -1967,7 +1969,7 @@ temperamentChoices.addEventListener('scroll',updateTemperamentScrollShades,{pass
 window.addEventListener('resize',updateTemperamentScrollShades);
 requestAnimationFrame(updateTemperamentScrollShades);
 
-document.getElementById('enharmonicEnabled').addEventListener('change',e=>{if(scalePlaying&&circleMode()){circlePendingEnharmonic=e.target.checked;return;}if(scalePlaying&&etudeOrigin){etudePendingEnharmonic=e.target.checked;return;}const resume=sequentialPlayback()&&prepareScaleChange();enharmonicEnabled=e.target.checked;rootChoiceSignature='';render();if(resume)scheduleScaleRestart()});document.getElementById('flattingDigits').addEventListener('change',e=>{flattingDigits=e.target.checked;render()});document.querySelectorAll('#chordChoices > .chord-group:not(.interval-group):not(.scale-choices):not(.special-choices) input[name=musicalShape]').forEach(r=>r.addEventListener('change',()=>{if(r.checked){if(scalePlaying&&etudeOrigin&&chordTypes[r.value]?.steps.length>2){etudePendingQuality=r.value;return;}const resume=sequentialPlayback()&&prepareScaleChange();updateMode('chord');quality=r.value;if(isInterval())arpeggioMode=false;updateArpeggioVisibility();updatePlayButton();render();if(resume&&sequentialPlayback())scheduleScaleRestart()}}));document.querySelectorAll('input[name=temperament]').forEach(r=>r.addEventListener('change',()=>{if(r.checked){if(scalePlaying&&circleMode()){circlePendingTemperament=r.value;return;}applyTemperament(r.value)}}));
+document.getElementById('enharmonicEnabled').addEventListener('change',e=>{if(scalePlaying&&circleMode()){circlePendingEnharmonic=e.target.checked;scheduleSave();return;}if(scalePlaying&&etudeOrigin){etudePendingEnharmonic=e.target.checked;return;}const resume=sequentialPlayback()&&prepareScaleChange();enharmonicEnabled=e.target.checked;rootChoiceSignature='';render();if(resume)scheduleScaleRestart()});document.getElementById('flattingDigits').addEventListener('change',e=>{flattingDigits=e.target.checked;render()});document.querySelectorAll('#chordChoices > .chord-group:not(.interval-group):not(.scale-choices):not(.special-choices) input[name=musicalShape]').forEach(r=>r.addEventListener('change',()=>{if(r.checked){if(scalePlaying&&etudeOrigin&&chordTypes[r.value]?.steps.length>2){etudePendingQuality=r.value;return;}const resume=sequentialPlayback()&&prepareScaleChange();updateMode('chord');quality=r.value;if(isInterval())arpeggioMode=false;updateArpeggioVisibility();updatePlayButton();render();if(resume&&sequentialPlayback())scheduleScaleRestart()}}));document.querySelectorAll('input[name=temperament]').forEach(r=>r.addEventListener('change',()=>{if(r.checked){if(scalePlaying&&circleMode()){circlePendingTemperament=r.value;return;}applyTemperament(r.value)}}));
 function applyTemperament(value){const previousTemperament=temperament;
 // Preserve the selected chord and its named tonic across temperaments.
 const oldRootName=chosenRootName();
@@ -2149,7 +2151,7 @@ function etudeTick(){
  if(etudeCursor>=etudeEvents.length){
   if(etudeFinal){stopScale();return;}
   const epsilon=1e-9;
-  if(!etudeDescending&&(etudeTop||etudePitch()>=etudeOrigin.pitch+1-epsilon)){etudeDescending=true;}
+  if(!etudeDescending&&etudeTop){etudeDescending=true;}
   else etudeStep(etudeDescending?-1:1);
   etudeFinal=etudeDescending&&etudePitch()<=etudeOrigin.pitch+epsilon;
   queueEtudeStep();
@@ -2169,10 +2171,10 @@ function applyCirclePending(rebuild){
  const value=circlePendingTemperament, enh=circlePendingEnharmonic;
  circlePendingTemperament=null;circlePendingEnharmonic=null;
  if(value===null&&enh===null)return;
- const oldDivision=division(),oldRoot=chosenRootName(),oldFractional=fifthSpellingConfig()?.fractional;
+ const oldDivision=division(),oldRoot=chosenRootName(),oldFractional=fifthSpellingConfig()?.fractional,oldSplit=virtualSplitEnabled();
  circleApplyingSettings=true;
  try{if(value!==null)applyTemperament(value);if(enh!==null){enharmonicEnabled=enh;rootChoiceSignature='';}}finally{circleApplyingSettings=false;}
- if(rebuild&&(oldDivision!==division()||oldRoot!==chosenRootName()||oldFractional!==fifthSpellingConfig()?.fractional)){
+ if(rebuild&&(oldDivision!==division()||oldRoot!==chosenRootName()||oldFractional!==fifthSpellingConfig()?.fractional||oldSplit!==virtualSplitEnabled())){
   circleTraversal=null;circlePlaybackOpeningPair=null;circlePlaybackSoundingPair=null;
   if(fifthSpellingConfig()){circleStartTraversal(circleRootCursor());
    for(let i=0;i<scalePhase;i++){circleAdvanceTraversal();if(i===0)circlePlaybackOpeningPair=circleTraversal.pair.slice();}
@@ -2279,7 +2281,7 @@ const SETTINGS_KEY='dozenal-music-dialer.settings.v1';
 let restoringSettings=false,settingsWriteTimer=null;
 function savedSettings(){
  return {mode,quality:etudePendingQuality??quality,scaleQuality,temperament,wellPreset,root:etudeOrigin?etudeRestoration().root:root,turn:etudeOrigin?etudeRestoration().turn:turn,
-  rootSpellingOverride:etudeOrigin?etudeRestoration().spelling:rootSpellingOverride,enharmonicEnabled:etudePendingEnharmonic??enharmonicEnabled,flattingDigits,rotationMode,shapeRotationDirection,arpeggioMode,speedRunPreference,accidentalStyle,
+  rootSpellingOverride:etudeOrigin?etudeRestoration().spelling:rootSpellingOverride,enharmonicEnabled:circlePendingEnharmonic??etudePendingEnharmonic??enharmonicEnabled,flattingDigits,rotationMode,shapeRotationDirection,arpeggioMode,speedRunPreference,accidentalStyle,
   shapeScrollLeft:chordChoices.scrollLeft,temperamentScrollLeft:temperamentChoices.scrollLeft,
   shapeExpanded:document.querySelector('.topcontrols fieldset:first-child details').open,
   temperamentExpanded:document.querySelector('.topcontrols fieldset:nth-child(2) details').open};
