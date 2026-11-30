@@ -1632,7 +1632,10 @@ function chordShape(pts,cx,cy,r){
   // Preserve the existing tritone-family rule; in split unequal tuning also
   // use a lens when the straight chord would enter the central clearance zone.
   const nearAxis=width!==null&&Math.hypot((pts[0][0]+pts[1][0])/2-cx,(pts[0][1]+pts[1][1])/2-cy)<r*.16;
-  if(interval&&(nearAxis||['aug4th17','dim5th17'].some(id=>width===null?intervalWidth(id)===intervalWidth(quality):Math.abs(tunedIntervalNavigationWidth(generatedIntervals.find(o=>o[0]===id))-width)<1e-7))){
+  // In split quarter-comma, these two intervals lie outside the tritone family.
+  // Keep the established banana geometry even inside the generic lens threshold.
+  const quarterCommaBanana=width!==null&&temperament==='well'&&wellPreset==='quarter-comma'&&['fractional-doubleDim-4','fractional-doubleAug-3'].includes(quality);
+  if(interval&&!quarterCommaBanana&&(nearAxis||['aug4th17','dim5th17'].some(id=>width===null?intervalWidth(id)===intervalWidth(quality):Math.abs(tunedIntervalNavigationWidth(generatedIntervals.find(o=>o[0]===id))-width)<1e-7))){
    const [a,b]=pts,dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy)||1;
    const nx=-dy/length,ny=dx/length;
    // Opposing bowed sides form a symmetric lens. Each arc clears the axis dot.
