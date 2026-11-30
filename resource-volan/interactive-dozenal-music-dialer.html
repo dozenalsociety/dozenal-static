@@ -523,7 +523,10 @@ for(let d=0;d<8;d++){
 }
 function availableIntervalOptions(){
  const n=division(), fractional=edo31()||fractional17();
- return generatedIntervals.filter(o=>{const info=fractionalIntervalInfo[o[0]],w=intervalWidth(o[0]);return (!info?.fractional||fractional)&&w>=0&&w<=n;});
+ return generatedIntervals.filter(o=>{const info=fractionalIntervalInfo[o[0]],w=intervalWidth(o[0]);if((info?.fractional&&!fractional)||w<0||w>n)return false;
+  if(temperament!=='well')return true;
+  const actual=tunedIntervalNavigationWidth(o);
+  return actual>=-1e-7&&actual<=1200+1e-7;});
 }
 function normalizeFractionalInterval(){
  if(mode!=='chord'||!generatedIntervals.some(o=>o[0]===quality)||availableIntervalOptions().some(o=>o[0]===quality))return;
@@ -546,7 +549,7 @@ function tunedIntervalNavigationWidth(option){
  if(temperament!=='well')return step;
  const tonic=chosenRootName();
  if(!virtualSplitEnabled()){
-  const pitches=displayedPitchCents();
+  const pitches=fifthChainSelected()?fixedKeyboardSpellings.map(spelledPitchCents):wellPitchCents();
   return 1200*Math.floor((root+step)/12)+pitches[mod(root+step,12)]-pitches[root];
  }
  const info=fractionalIntervalInfo[id];
@@ -565,7 +568,7 @@ function intervalNavigationOrder(){
  entries.sort((a,b)=>Math.abs(a.width-b.width)>1e-7?a.width-b.width:intervalDegree(a.option)-intervalDegree(b.option));
  return entries.map(e=>e.option);
 }
-let lastIntervalId='single';
+let lastIntervalId='single', intervalEligibilitySignature='';
 const intervalModifier=o=>o[2].split(' ').slice(0,-1).join(' ');
 function selectInterval(id,focusKind){
  updateMode('chord');quality=id;lastIntervalId=id;arpeggioMode=false;
@@ -963,10 +966,10 @@ function displayedPitchCents(){
  if(virtualSplitEnabled()||fifthChainSelected())return (nonEnharmonicEnabled()?fixedKeyboardSpellings:dialSpellings()).map(spelledPitchCents);
  return extendedEDO()?edoNames().map((_,i)=>i*1200/division()):temperament==='equal'?notes.map((_,i)=>i*100):wellPitchCents();
 }
-function pitchCentsForStep(step){if(circleMode()&&!extendedEDO()){const pitches=displayedPitchCents();return pitches[mod(root+step,12)];}
+function pitchCentsForStep(step,noteIndex){if(circleMode()&&!extendedEDO()){const pitches=displayedPitchCents();return pitches[mod(root+step,12)];}
  if(extendedEDO())return mod(root+stepEDO(step),division())*1200/division();
  if(virtualSplitEnabled()){
-  const steps=activeSteps(),index=steps.indexOf(step);
+  const steps=activeSteps(),index=noteIndex??steps.indexOf(step);
   if(index>=0)return spelledPitchCents(spelledNotes(steps)[index]);
  }
  const idx=(root+step)%12;
@@ -977,7 +980,7 @@ const positions=()=>displayedPitchCents().map(v=>v*144/1200);
 // Polygon vertices use the continuous, spelling-aware pitch, wrapping only
 // when projected onto the circular dial. Do not derive their octave from a
 // chromatic key index (particularly important at C/B-sharp).
-function chordVertexStep(step){const cents=pitchCentsForStep(step);return ((cents%1200)+1200)%1200*144/1200;}
+function chordVertexStep(step,index){const cents=pitchCentsForStep(step,index);return ((cents%1200)+1200)%1200*144/1200;}
 const point=(step,r)=>{const a=(step*2*Math.PI/144-Math.PI/2);return[350+r*Math.cos(a),350+r*Math.sin(a)]};const node=(tag,attrs,parent)=>{const e=document.createElementNS(ns,tag);for(const[k,v]of Object.entries(attrs))e.setAttribute(k,v);parent.append(e);return e};
 for(let i=0;i<144;i++){const[x1,y1]=point(i,i%12===0?226:i%3===0?234:241),[x2,y2]=point(i,250);node('line',{x1,y1,x2,y2,stroke:i%12===0?'#aaa':'#9aa7b2','stroke-width':i%12===0?1.2:.75},fineMarks)}
 function dozenal(n){if(n<0)return '−'+dozenal(-n);let str='';do{str=digits[n%12]+str;n=Math.floor(n/12)}while(n>0);return str.padStart(2,'0')}function octaveDigits(oct){return dozenal(Math.abs(oct)).replace(/^0(?=.)/,'')}
@@ -1113,7 +1116,8 @@ function drawKeyboard(){
  const halfWidth=Math.max(350-leftEdge,rightEdge-350)+5;
  keyboard.setAttribute('viewBox',`${350-10.5*whiteW} 0 ${21*whiteW} 172`);
  const chord=currentType(),steps=activeSteps(),chordNotes=new Set(steps.map(step=>windowStart+step));
- const keyboardNames=dialSpellings();
+ const keyboardNames=dialSpellings(),shapeNames=spelledNotes(steps);
+ const keyName=k=>{if(k.isRoot&&steps.some(s=>s===12))return chosenRootName();const i=steps.indexOf(k.absolute-windowStart);return i>=0?shapeNames[i]:keyboardNames[k.n];};
  // Share the exact same saturated color rule with the split keys in 15z-EDO.
  const saturatedKeyColor=darkChordColor(chord.color);
  const keyData=[];
@@ -1129,9 +1133,9 @@ function drawKeyboard(){
    const fill=colored?(black?saturatedKeyColor:chord.color):(black?(k.active?'#161b23':'#777'):(k.active?'#fff':'#d2d4d7'));
    const rect=node('rect',{x:k.x,y:2,width:w-1,height:h,rx:black?3:2,fill,stroke:black?'#343434':'#777','stroke-width':1,'data-absolute-key':k.absolute},keyboard);
    const label=node('text',{x:k.x+w/2,y:black?55:whiteKeyLabelCenterY,'text-anchor':'middle','dominant-baseline':black?'auto':'middle','font-family':'DialNumerals,system-ui, sans-serif','font-size':(sequentialPlayback()?(k.isPlaying?18:16):(k.inChord&&oscillators.length?18:16)),'font-weight':sequentialPlayback()?(k.isPlaying?'800':'600'):(k.inChord&&oscillators.length?'800':'600'),fill:black?(colored?'#fff':(k.active?'#fff':'#ddd')):(colored||k.active?'#111':'#777'),'pointer-events':'none'},keyboard);
-   setSVGNoteLabel(label,keyboardNames[k.n],k.x+w/2,black?55:whiteKeyLabelCenterY,parseFloat(label.getAttribute("font-size"))||16);
+   setSVGNoteLabel(label,keyName(k),k.x+w/2,black?55:whiteKeyLabelCenterY,parseFloat(label.getAttribute("font-size"))||16);
    centerDialNote(label,k.x+w/2,black?55:whiteKeyLabelCenterY);
-   if(k.absolute>=-12 && k.absolute<=120){rect.classList.add('piano-key');rect.setAttribute('role','button');rect.setAttribute('tabindex','0');rect.setAttribute('aria-label','Select '+keyboardNames[k.n]+k.oct);
+   if(k.absolute>=-12 && k.absolute<=120){rect.classList.add('piano-key');rect.setAttribute('role','button');rect.setAttribute('tabindex','0');rect.setAttribute('aria-label','Select '+keyName(k)+k.oct);
      rect.addEventListener('click',()=>setAbsoluteRoot(k.absolute-48));rect.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setAbsoluteRoot(k.absolute-48)}});
    }else rect.classList.add('piano-key','inactive');
  }
@@ -1485,7 +1489,10 @@ function dialSpellings(){
  const flats=spellings.filter(n=>n.includes('♭')||n.includes('𝄫')).length;
  const preferFlats=flats>sharps||(flats===sharps&&rootName.includes('♭'));
  const labels=(nonEnharmonicEnabled()?fixedKeyboardSpellings:preferFlats?["C","D♭","D","E♭","E","F","G♭","G","A♭","A","B♭","B"]:notes).slice();
- for(let i=0;i<active.length;i++)labels[(root+active[i])%12]=spellings[i];
+ for(let i=0;i<active.length;i++){
+  if(i>0&&virtualSplitEnabled()&&mod(active[i],12)===0&&Math.abs(spelledPitchCents(spellings[i])-spelledPitchCents(rootName))>1e-7)continue;
+  labels[(root+active[i])%12]=spellings[i];
+ }
  return labels;
 }
 // Measure the widest accidental using the browser's actual rendered font.
@@ -1601,7 +1608,10 @@ function noteSlot(name){return '<span class="note-slot"><span>'+name[0]+'</span>
 function dialOffset(){return rotationMode==='dial'?-(extendedEDO()?144*root/division():12*root):0}
 function rotationPoint(step,r){return point(step+dialOffset(),r)}
 function chordShape(pts,cx,cy,r){
- const fullDoubling=pts.length===2&&mode==='chord'&&isInterval()&&intervalWidth(quality)===division();
+ const interval=pts.length===2&&mode==='chord'&&isInterval();
+ const width=interval&&virtualSplitEnabled()?1200*Math.floor((root+activeSteps()[1])/12)-1200*Math.floor(root/12)+pitchCentsForStep(activeSteps()[1],1)-pitchCentsForStep(activeSteps()[0],0):null;
+ const coincident=pts.length===2&&Math.hypot(pts[0][0]-pts[1][0],pts[0][1]-pts[1][1])<1e-7;
+ const fullDoubling=interval&&(width===null?intervalWidth(quality)===division():Math.abs(width-1200)<1e-7);
  if(pts.length===1||(pts.length===2&&mode==='chord'&&!fullDoubling&&Math.hypot(pts[0][0]-pts[1][0],pts[0][1]-pts[1][1])<1e-7)){const [x,y]=pts[0],dx=x-cx,dy=y-cy,len=Math.hypot(dx,dy)||1,ux=dx/len,uy=dy/len,px=-uy,py=ux,head=Math.max(10,r*.15),headWidth=Math.max(6,r*.070),shaft=Math.max(3,r*.035);return {d:`M ${cx+px*shaft} ${cy+py*shaft} L ${x-ux*head+px*shaft} ${y-uy*head+py*shaft} L ${x-ux*head+px*headWidth} ${y-uy*head+py*headWidth} L ${x} ${y} L ${x-ux*head-px*headWidth} ${y-uy*head-py*headWidth} L ${x-ux*head-px*shaft} ${y-uy*head-py*shaft} L ${cx-px*shaft} ${cy-py*shaft} Z`,monad:true};}
  if(pts.length===2){
   if(fullDoubling){
@@ -1619,8 +1629,10 @@ function chordShape(pts,cx,cy,r){
    const sideLower1=at(r*.14,-rr),sideLower2=at(r*.60,-r*.18);
    return {d:`M ${x} ${y} C ${sideUpper1.join(' ')} ${sideUpper2.join(' ')} ${upper.join(' ')} C ${capUpper1.join(' ')} ${capUpper2.join(' ')} ${rear.join(' ')} C ${capLower1.join(' ')} ${capLower2.join(' ')} ${lower.join(' ')} C ${sideLower1.join(' ')} ${sideLower2.join(' ')} ${x} ${y} Z`,monad:false};
   }
-  // All intervals sharing a tritone-family chromatic width share its lens geometry.
-  if(mode==='chord'&&isInterval()&&['aug4th17','dim5th17'].some(id=>intervalWidth(id)===intervalWidth(quality))){
+  // Preserve the existing tritone-family rule; in split unequal tuning also
+  // use a lens when the straight chord would enter the central clearance zone.
+  const nearAxis=width!==null&&Math.hypot((pts[0][0]+pts[1][0])/2-cx,(pts[0][1]+pts[1][1])/2-cy)<r*.16;
+  if(interval&&(nearAxis||['aug4th17','dim5th17'].some(id=>width===null?intervalWidth(id)===intervalWidth(quality):Math.abs(tunedIntervalNavigationWidth(generatedIntervals.find(o=>o[0]===id))-width)<1e-7))){
    const [a,b]=pts,dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy)||1;
    const nx=-dy/length,ny=dx/length;
    // Opposing bowed sides form a symmetric lens. Each arc clears the axis dot.
@@ -1648,7 +1660,7 @@ function setCircleShape(pts){const on=circleMode();circleFill.style.display='non
   circleFill.style.display='';circleFill.setAttribute('d',circlePolygon(vertices));circleFill.setAttribute('fill',currentType().color);circleFill.setAttribute('fill-opacity','.48');
   poly.setAttribute('d','M '+vertices.map(p=>p.join(' ')).join(' L '));poly.setAttribute('fill','none');poly.setAttribute('stroke','#1c2933');poly.setAttribute('pointer-events','visibleStroke');return;
  }poly.setAttribute('d',circlePolygon(pts));poly.setAttribute('fill',currentType().color);poly.setAttribute('fill-opacity','.48');poly.setAttribute('fill-rule','nonzero');poly.setAttribute('pointer-events','visiblePainted');poly.setAttribute('stroke','#1c2933')}else{poly.removeAttribute('fill-rule');poly.removeAttribute('pointer-events')}}
-function drawRotationIcons(){const steps=activeSteps().slice(0,mode==='scale'?-1:undefined),pos=positions(),color=currentType().color;for(const kind of [rotationMode]){const icon=document.querySelector('#rotationToggle svg');icon.replaceChildren();for(const r of [48,34])node('circle',{cx:50,cy:50,r,fill:'none',stroke:'#555','stroke-width':1.6},icon);const pts=steps.map(s=>{const angleStep=chordVertexStep(s)+dialOffset();const a=2*Math.PI*angleStep/144-Math.PI/2;return [50+34*Math.cos(a),50+34*Math.sin(a)]});const splitCircle=circleMode()&&virtualSplitEnabled()&&division()===12;const splitPts=splitCircle?circleGeometryWindow().map(name=>{const a=2*Math.PI*(mod(spelledPitchCents(name),1200)/1200+dialOffset()/144)-Math.PI/2;return [50+34*Math.cos(a),50+34*Math.sin(a)]}):null;const shape=splitCircle?{d:'M '+splitPts.map(p=>p.join(' ')).join(' L '),monad:false}:circleMode()?{d:circlePolygon(pts),monad:false}:chordShape(pts,50,50,34);node('path',{d:shape.d,fill:shape.monad?(quality==='single'?'#1767cc':darkChordColor(currentType().color)):color,'fill-opacity':shape.monad?1:.68,stroke:shape.monad?(quality==='single'?'#1767cc':darkChordColor(currentType().color)):'#333','stroke-width':1.5,'stroke-linejoin':'round'},icon);const markings=node('g',{transform:`rotate(${kind==='dial'?dialOffset()*360/144:0} 50 50)`},icon);node('line',{x1:50,y1:2,x2:50,y2:16,stroke:'#555','stroke-width':1.6},markings);const arrowMarkings=kind==='chord'?node('g',{transform:`rotate(${chordVertexStep(steps[0]??0)*360/144} 50 50)`},icon):markings;const r=kind==='chord'?17:41;for(let i=0;i<3;i++){const a=-Math.PI/2+i*2*Math.PI/3+(kind==='dial'?Math.PI:0);const sign=kind==='chord'?shapeRotationDirection:-shapeRotationDirection;const x=50+r*Math.cos(a),y=50+r*Math.sin(a),tx=-Math.sin(a)*sign,ty=Math.cos(a)*sign;node('path',{d:`M ${x-tx*7} ${y-ty*7} L ${x+tx*6} ${y+ty*6} M ${x+tx*6} ${y+ty*6} l ${-tx*3-ty*3} ${-ty*3+tx*3} M ${x+tx*6} ${y+ty*6} l ${-tx*3+ty*3} ${-ty*3-tx*3}`,fill:'none',stroke:'#1e5a9d','stroke-width':3.2,'stroke-linecap':'round','stroke-linejoin':'round'},arrowMarkings)}}}
+function drawRotationIcons(){const steps=activeSteps().slice(0,mode==='scale'?-1:undefined),pos=positions(),color=currentType().color;for(const kind of [rotationMode]){const icon=document.querySelector('#rotationToggle svg');icon.replaceChildren();for(const r of [48,34])node('circle',{cx:50,cy:50,r,fill:'none',stroke:'#555','stroke-width':1.6},icon);const pts=steps.map((s,i)=>{const angleStep=chordVertexStep(s,i)+dialOffset();const a=2*Math.PI*angleStep/144-Math.PI/2;return [50+34*Math.cos(a),50+34*Math.sin(a)]});const splitCircle=circleMode()&&virtualSplitEnabled()&&division()===12;const splitPts=splitCircle?circleGeometryWindow().map(name=>{const a=2*Math.PI*(mod(spelledPitchCents(name),1200)/1200+dialOffset()/144)-Math.PI/2;return [50+34*Math.cos(a),50+34*Math.sin(a)]}):null;const shape=splitCircle?{d:'M '+splitPts.map(p=>p.join(' ')).join(' L '),monad:false}:circleMode()?{d:circlePolygon(pts),monad:false}:chordShape(pts,50,50,34);node('path',{d:shape.d,fill:shape.monad?(quality==='single'?'#1767cc':darkChordColor(currentType().color)):color,'fill-opacity':shape.monad?1:.68,stroke:shape.monad?(quality==='single'?'#1767cc':darkChordColor(currentType().color)):'#333','stroke-width':1.5,'stroke-linejoin':'round'},icon);const markings=node('g',{transform:`rotate(${kind==='dial'?dialOffset()*360/144:0} 50 50)`},icon);node('line',{x1:50,y1:2,x2:50,y2:16,stroke:'#555','stroke-width':1.6},markings);const arrowMarkings=kind==='chord'?node('g',{transform:`rotate(${chordVertexStep(steps[0]??0)*360/144} 50 50)`},icon):markings;const r=kind==='chord'?17:41;for(let i=0;i<3;i++){const a=-Math.PI/2+i*2*Math.PI/3+(kind==='dial'?Math.PI:0);const sign=kind==='chord'?shapeRotationDirection:-shapeRotationDirection;const x=50+r*Math.cos(a),y=50+r*Math.sin(a),tx=-Math.sin(a)*sign,ty=Math.cos(a)*sign;node('path',{d:`M ${x-tx*7} ${y-ty*7} L ${x+tx*6} ${y+ty*6} M ${x+tx*6} ${y+ty*6} l ${-tx*3-ty*3} ${-ty*3+tx*3} M ${x+tx*6} ${y+ty*6} l ${-tx*3+ty*3} ${-ty*3-tx*3}`,fill:'none',stroke:'#1e5a9d','stroke-width':3.2,'stroke-linecap':'round','stroke-linejoin':'round'},arrowMarkings)}}}
 function setRotationMode(next){if(rotationMode===next)return;rotationMode=next;syncRotationToggle();svg.classList.toggle('rotate-dial',next==='dial');svg.classList.toggle('rotate-chord',next==='chord');render()}
 function syncRotationToggle(){
  const b=document.getElementById('rotationToggle'),dial=rotationMode==='dial';
@@ -1866,7 +1878,11 @@ function layoutNoteGrid(){
 }
 window.addEventListener('resize',layoutNoteGrid);
  document.fonts?.ready.then(()=>{noteGridLayoutCache=null;layoutNoteGrid();});
-function render(){document.getElementById('dialZeroMark').setAttribute('transform',`rotate(${dialOffset()*360/144} 350 350)`);if(extendedEDO()){render17();return}marks.replaceChildren();noteMarks.replaceChildren();const pos=positions();fineMarks.setAttribute('transform',rotationMode==='dial'?`rotate(${-30*root} 350 350)`:'');renderRootChoices();const dialNames=dialSpellings();
+function render(){
+ // Refresh the available modifiers whenever the tuning or root changes.
+ const eligibility=temperament==='well'?JSON.stringify([temperament,wellPreset,enharmonicEnabled,root,chosenRootName()]):temperament;
+ if(eligibility!==intervalEligibilitySignature){intervalEligibilitySignature=eligibility;const previous=quality;updateIntervalChoices();if(previous!==quality){stopAudio();updateArpeggioVisibility();updatePlayButton();}}
+ document.getElementById('dialZeroMark').setAttribute('transform',`rotate(${dialOffset()*360/144} 350 350)`);if(extendedEDO()){render17();return}marks.replaceChildren();noteMarks.replaceChildren();const pos=positions();fineMarks.setAttribute('transform',rotationMode==='dial'?`rotate(${-30*root} 350 350)`:'');renderRootChoices();const dialNames=dialSpellings();
  const circleWell= circleMode()&&temperament==='well'&&enharmonicEnabled;
  const circleWindow=circleWell?circleGeometryWindow():null;
  if(circleWell){for(const name of circleWindow){const p=mod(spelledPitchCents(name),1200)*144/1200;const [x1,y1]=rotationPoint(p,226),[x2,y2]=rotationPoint(p,250);node('line',{x1,y1,x2,y2,stroke:'#1767cc','stroke-width':3.5,'stroke-linecap':'round'},noteMarks)}}
@@ -1885,7 +1901,15 @@ function render(){document.getElementById('dialZeroMark').setAttribute('transfor
   setSVGNoteLabel(endpointLabel,endpointName,endpointX,endpointY,23);
   centerDialNote(endpointLabel,endpointX,endpointY);
  }
-const chord=currentType(),steps=activeSteps(),pts=(mode==='scale'?steps.slice(0,-1):steps).map(s=>rotationPoint(chordVertexStep(s),250));const shape=chordShape(pts,350,350,250);poly.setAttribute('d',shape.d);poly.setAttribute('fill',shape.monad?(quality==='single'?'#1767cc':darkChordColor(currentType().color)):chord.color);poly.setAttribute('stroke',shape.monad?(quality==='single'?'#1767cc':darkChordColor(currentType().color)):'#1c2933');poly.setAttribute('fill-opacity',shape.monad?'1':'0.48');setCircleShape(pts);document.getElementById('chordName').innerHTML=noteSlot(chosenRootName())+'<strong>'+chord.name+(circleMode()?'':mode==='chord'&&chordTypes[quality].steps.length<=2?' interval':arpeggioActive()?' arpeggio':' '+mode)+'</strong>';const readoutSteps=arpeggioActive()?sequenceSteps():steps;const spelled=spelledNotes(steps);const readoutNames=readoutSteps.map((step,index)=>step===12?chosenRootName():spelled[index]);document.getElementById('notes').classList.toggle('circle-fifths-notes',circleMode());document.getElementById('notes').innerHTML=circleMode()?(division()===12?circle12FixedReadout():steps.map(circleNoteHTML).join('')):readoutSteps.map((step,index)=>{const actual=4+turn+Math.floor((root+step)/12)+pitchCentsForStep(step)/1200;const equal=4+turn+(root+step)/12;const sounding=arpeggioActive()?(scalePlaying&&etudeKeys.has(division()*(4+turn)+root+step)):sequentialPlayback()?(scalePlaying&&scaleStep===index):(oscillators.length>0);return noteReadoutEntry(formattedNoteNumber(actual,equal),readoutNames[index],sounding)}).join('');if(mode==='chord'&&activeSteps().length===2&&!arpeggioMode){const intervalSteps=activeSteps();const noteNumber=s=>4+turn+Math.floor((root+s)/12)+pitchCentsForStep(s)/1200;const difference=intervalSteps.length===1?0:noteNumber(intervalSteps[1])-noteNumber(intervalSteps[0]);const equalDifference=(intervalSteps[1]-intervalSteps[0])/12;const deltaText=formattedNoteNumber(Math.max(0,difference),equalDifference)+'<sub>z</sub>';document.getElementById('notes').insertAdjacentHTML('beforeend','<span class="chord-note delta-cell">Δ = <span class="pitch">'+deltaText+'</span></span>')}layoutNoteGrid();drawKeyboard();drawRotationIcons();normalizeMobileTenGlyphs();document.getElementById('temperInfo').textContent=temperament==='equal'?'Equal temperament: each chromatic note is exactly one uncia·doubling of frequency.':presets[wellPreset].name+': '+(nonEnharmonicEnabled()?'Nonenharmonic twelve-key realization: C, C♯, D, E♭, E, F, F♯, G, G♯, A, B♭, B. Enharmonic spellings share the corresponding physical key; the G♯–E♭ wolf fifth is retained.':presets[wellPreset].description);if(audioCtx&&oscillators.length)retune();if(scalePlaying)retuneScale()}
+if(virtualSplitEnabled()&&!circleMode()&&mode==='chord'&&isInterval()){
+ const ss=activeSteps(),names=spelledNotes(ss);
+ if(ss.length===2&&mod(ss[1],12)===0&&Math.abs(pitchCentsForStep(ss[1],1)-pitchCentsForStep(ss[0],0))>1e-7){
+  const p=chordVertexStep(ss[1],1),[x1,y1]=rotationPoint(p,226),[x2,y2]=rotationPoint(p,250),[x,y]=rotationPoint(p,272.5);
+  node('line',{x1,y1,x2,y2,stroke:'#1767cc','stroke-width':3.5,'stroke-linecap':'round'},noteMarks);
+  const t=node('text',{x,y:y+4,'text-anchor':'middle','dominant-baseline':'middle','font-size':23,'font-weight':'600',fill:'#1767cc'},marks);setSVGNoteLabel(t,names[1],x,y,23);centerDialNote(t,x,y);
+ }
+}
+const chord=currentType(),steps=activeSteps(),pts=(mode==='scale'?steps.slice(0,-1):steps).map((s,i)=>rotationPoint(chordVertexStep(s,i),250));const shape=chordShape(pts,350,350,250);poly.setAttribute('d',shape.d);poly.setAttribute('fill',shape.monad?(quality==='single'?'#1767cc':darkChordColor(currentType().color)):chord.color);poly.setAttribute('stroke',shape.monad?(quality==='single'?'#1767cc':darkChordColor(currentType().color)):'#1c2933');poly.setAttribute('fill-opacity',shape.monad?'1':'0.48');setCircleShape(pts);document.getElementById('chordName').innerHTML=noteSlot(chosenRootName())+'<strong>'+chord.name+(circleMode()?'':mode==='chord'&&chordTypes[quality].steps.length<=2?' interval':arpeggioActive()?' arpeggio':' '+mode)+'</strong>';const readoutSteps=arpeggioActive()?sequenceSteps():steps;const spelled=spelledNotes(steps);const readoutNames=readoutSteps.map((step,index)=>spelled[index]??chosenRootName());document.getElementById('notes').classList.toggle('circle-fifths-notes',circleMode());document.getElementById('notes').innerHTML=circleMode()?(division()===12?circle12FixedReadout():steps.map(circleNoteHTML).join('')):readoutSteps.map((step,index)=>{const actual=4+turn+Math.floor((root+step)/12)+pitchCentsForStep(step,index)/1200;const equal=4+turn+(root+step)/12;const sounding=arpeggioActive()?(scalePlaying&&etudeKeys.has(division()*(4+turn)+root+step)):sequentialPlayback()?(scalePlaying&&scaleStep===index):(oscillators.length>0);return noteReadoutEntry(formattedNoteNumber(actual,equal),readoutNames[index],sounding)}).join('');if(mode==='chord'&&activeSteps().length===2&&!arpeggioMode){const intervalSteps=activeSteps();const noteNumber=(s,i)=>4+turn+Math.floor((root+s)/12)+pitchCentsForStep(s,i)/1200;const difference=intervalSteps.length===1?0:noteNumber(intervalSteps[1],1)-noteNumber(intervalSteps[0],0);const equalDifference=(intervalSteps[1]-intervalSteps[0])/12;const deltaText=formattedNoteNumber(Math.max(0,difference),equalDifference)+'<sub>z</sub>';document.getElementById('notes').insertAdjacentHTML('beforeend','<span class="chord-note delta-cell">Δ = <span class="pitch">'+deltaText+'</span></span>')}layoutNoteGrid();drawKeyboard();drawRotationIcons();normalizeMobileTenGlyphs();document.getElementById('temperInfo').textContent=temperament==='equal'?'Equal temperament: each chromatic note is exactly one uncia·doubling of frequency.':presets[wellPreset].name+': '+(nonEnharmonicEnabled()?'Nonenharmonic twelve-key realization: C, C♯, D, E♭, E, F, F♯, G, G♯, A, B♭, B. Enharmonic spellings share the corresponding physical key; the G♯–E♭ wolf fifth is retained.':presets[wellPreset].description);if(audioCtx&&oscillators.length)retune();if(scalePlaying)retuneScale()}
 
 function render17(){
  marks.replaceChildren();noteMarks.replaceChildren();renderRootChoices();
@@ -1907,7 +1931,7 @@ function render17(){
   if(circleMode()?circleDialSteps().some(s=>i===mod(root+stepEDO(s),division())):i===playIndex)node('rect',{x:nx-19.5,y:ny-19.5,width:39,height:39,rx:7,ry:7,fill:'#1767cc'},marks);
   const t=node('text',{x:nx,y:ny+4,'text-anchor':'middle','dominant-baseline':'middle','font-size':23,'font-weight':'600',fill:(circleMode()?circleDialSteps().some(s=>i===mod(root+stepEDO(s),division())):i===playIndex)?'#fff':'#1767cc'},marks);setSVGNoteLabel(t,dialNames17[i],nx,ny,23);centerDialNote(t,nx,ny);
  }
- const chord=currentType(),pts=(mode==='scale'?active.slice(0,-1):active).map(s=>rotationPoint(chordVertexStep(s),250)),shape=chordShape(pts,350,350,250);
+ const chord=currentType(),pts=(mode==='scale'?active.slice(0,-1):active).map((s,i)=>rotationPoint(chordVertexStep(s,i),250)),shape=chordShape(pts,350,350,250);
  poly.setAttribute('d',shape.d);poly.setAttribute('fill',shape.monad?(quality==='single'?'#1767cc':darkChordColor(currentType().color)):chord.color);poly.setAttribute('stroke',shape.monad?(quality==='single'?'#1767cc':darkChordColor(currentType().color)):'#1c2933');poly.setAttribute('fill-opacity',shape.monad?'1':'.48');setCircleShape(pts);
  document.getElementById('chordName').innerHTML=noteSlot(chosenRootName())+'<strong>'+chord.name+(circleMode()?'':mode==='chord'&&chordTypes[quality].steps.length<=2?' interval':arpeggioActive()?' arpeggio':' '+mode)+'</strong>';
  const steps=arpeggioActive()?sequenceSteps():active;
@@ -2082,7 +2106,7 @@ function restoreAudioForPlay(){
  return ctx;
 }
 
-function frequencyForStep(s){if(circleMode())return circleFrequency(s);if(extendedEDO())return 261.625565*Math.pow(2,turn+(root+stepEDO(s))/division());const oct=turn+Math.floor((root+s)/12),units=pitchCentsForStep(s)/1200;return 261.625565*Math.pow(2,oct+units)}
+function frequencyForStep(s,index){if(circleMode())return circleFrequency(s);if(extendedEDO())return 261.625565*Math.pow(2,turn+(root+stepEDO(s))/division());const oct=turn+Math.floor((root+s)/12),units=pitchCentsForStep(s,index)/1200;return 261.625565*Math.pow(2,oct+units)}
 function frequencies(){return activeSteps().map(frequencyForStep)}
 let playbackPaused=false,scaleDeadline=0,pausedRemaining=null,transportPulseTimer=null;
 const pausePlayback=document.getElementById('pausePlayback');
